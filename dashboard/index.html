@@ -18,11 +18,16 @@
       <div id="novideo">waiting for the car…</div></div>
     <div class="viewsel"><span class="k">view</span>
       <button data-view="camera" class="active">Camera</button><button data-view="depth">Depth</button><button data-view="blend">Blend</button>
-      <span class="hint">depth: red = near, blue = far (0–6 m)</span></div>
+      <span class="hint">D toggles depth · red = near, blue = far (0–6 m)</span></div>
     <div class="decision">
-      <div><span class="k">decision</span> <b id="d-reason">–</b></div>
+      <div><span class="k">decision</span> <b id="d-reason">–</b> <span id="d-state" class="chip"></span></div>
       <div class="gauge"><span class="k">steer</span><div class="bar steer"><i id="d-steer"></i></div><span id="d-steer-v">0</span></div>
       <div class="gauge"><span class="k">throttle</span><div class="bar thr"><i id="d-thr"></i></div><span id="d-thr-v">0</span></div>
+    </div>
+    <div class="panel"><h2>Room memory</h2>
+      <p id="room" class="room">–</p>
+      <div id="mem" class="mem"></div>
+      <button id="forget" title="Clear everything the car remembers">Forget room</button>
     </div>
     <div class="panel"><h2>Seen</h2><ol id="log"></ol></div>
   </section>
@@ -34,7 +39,7 @@
         <button data-mode="manual">Manual</button>
         <button data-mode="auto">Auto</button>
       </div>
-      <p class="hint">Manual: drag the pad, WASD / arrow keys, or a gamepad. The car stops if input stops for 0.5 s.</p>
+      <p class="hint">Manual: drag the pad, arrow keys, or a gamepad. The car stops if input stops for 0.5 s. Keys: Space = stop, D = depth view.</p>
       <div id="pad" class="pad"><div id="knob"></div></div>
       <label>max speed <input id="maxspeed" type="range" min="0.1" max="1" step="0.05" value="0.5"> <span id="maxspeed-v">0.50</span></label>
     </div>

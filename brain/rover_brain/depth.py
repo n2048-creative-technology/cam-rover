@@ -42,6 +42,13 @@ def column_distances(depth: np.ndarray) -> tuple[float, float, float]:
     return tuple(float(np.percentile(c, 10)) for c in np.array_split(band, 3, axis=1))
 
 
+def sector_distances(depth: np.ndarray, n: int = 9) -> list[float]:
+    """Nearest distance (10th percentile, metres) in n vertical sectors of the obstacle band, left to right."""
+    H = depth.shape[0]
+    band = depth[int(H * BAND_TOP):int(H * BAND_BOTTOM)]
+    return [float(np.percentile(c, 10)) for c in np.array_split(band, n, axis=1)]
+
+
 def box_distance(depth: np.ndarray, x1: float, y1: float, x2: float, y2: float) -> float:
     """Distance to a detected object (normalised box): 25th percentile of the box's central region."""
     H, W = depth.shape

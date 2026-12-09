@@ -8,8 +8,9 @@ everything live and lets you drive manually.
 ![System overview](docs/img/architecture.svg)
 
 ![Dashboard](docs/img/dashboard.png)
-*Dashboard in "Blend" view, fed by `brain/tools/fake_car.py` with a sample photo: detections with distances,
-depth tint, per-column nearest distance, telemetry, controls.*
+*Dashboard in "Blend" view (key **D** toggles depth), fed by `brain/tools/fake_car.py` with a sample photo:
+detections with distances (★ = novel, not inspected yet), depth tint, obstacle distance in 9 directions, room memory,
+telemetry, controls.*
 
 ## What it does
 - **Live video** from the car at 320×240 / 15 fps, with detection boxes drawn in the browser.
@@ -20,8 +21,12 @@ depth tint, per-column nearest distance, telemetry, controls.*
 - **Steering decisions on the ESP32** at 20 Hz, in three modes:
   - **Stop** (default at boot),
   - **Manual**: dashboard joystick / keyboard / gamepad, with a person-ahead and blocked-path stop,
-  - **Auto**: steers toward the column with the most room and away from objects, stops for people
-    (< 1 m), slows near them (< 1.8 m), treats anything < 0.35 m ahead as a wall.
+  - **Auto = explorer**: steers into the most open of 9 directions, never toward anything closer than 50 cm,
+    aims through the widest gap between people (waits if someone is < 0.5 m ahead), and wanders with random
+    curious turns and look-arounds so it covers the whole room over time.
+- **Curiosity + room memory**: objects the car hasn't inspected yet are "novel"; it drives up to them, pauses to
+  look, then moves on. The brain remembers static objects (by class + appearance, with thumbnails, kept across
+  restarts) and guesses the room type ("looks like an office / study (laptop, keyboard, mouse)").
 - **Fail-safe**: losing the PC, stale data (> 0.5 s), or a person close ahead ⇒ throttle 0.
 - **UART output** to the drive controller (`$D,seq,steer,throttle,mode*CS`), off until you enable it.
 - **Recording** of frames + perception + decisions for training later.
@@ -64,6 +69,8 @@ No car at hand? `uv run python tools/fake_car.py --source 0` streams the laptop 
 | M1 link car ⇄ brain, dashboard video + telemetry | ✅ |
 | M2 detection + free-space, overlays | ✅ |
 | Depth Anything V2 (metric) distances, depth view, depth-aware planner | ✅ |
+| Explorer: 9-sector steering, 50 cm rule, gaps between people, curiosity, room memory | ✅ (firmware 0.3; simulated, not driven yet) |
+| Room map / coverage tracking | needs odometry (IMU or wheel feedback) |
 | Steering planner on the ESP + safety rules + unit tests | ✅ |
 | M3 drive controller listens to the UART decisions | ⏳ waiting on the controller side |
 | Distance sensor (VL53L5CX) as a hardware safety stop | planned |

@@ -18,6 +18,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
 from . import depth, freespace
+from .memory import RoomMemory
 from .coco import COCO_NAMES
 from .protocol import DEPTH_MAGIC, Frame, pack_frame, parse_frame, perception_message
 from .recorder import Recorder
@@ -67,8 +68,10 @@ class Client:
 
 
 class Hub:
-    def __init__(self, detector, names, depth=None):
+    def __init__(self, detector, names, depth=None, memory: RoomMemory | None = None):
         self.detector = detector
+        self.memory = memory
+        self.memory_version_sent = -1
         self.depth = depth
         self.depth_map = None          # (map, monotonic time, frame) of the newest depth result
         self.depth_event = threading.Event()
@@ -124,14 +127,16 @@ class Hub:
             dt = (time.perf_counter() - t0) * 1000
             self.infer_ms = dt if self.infer_ms == 0 else self.infer_ms * 0.8 + dt * 0.2
             self.infer_count += 1
-            dists = dist = age = None
+            dists = dist = age = sectors = None
             dm = self.depth_map
             if dm is not None and time.monotonic() - dm[1] < DEPTH_MAX_AGE_S:
                 dmap = dm[0]
                 dists = [depth.box_distance(dmap, *d[2:]) for d in dets]
                 dist = depth.column_distances(dmap)
+                sectors = depth.sector_distances(dmap, 9)
                 age = (time.monotonic() - dm[1]) * 1000
-            msg = perception_message(frame, dets, free, dists, dist, age)
+            novel = self.memory.observe(img, dets, dists) if self.memory else None
+            msg = perception_message(frame, dets, free, dists, dist, age, sectors, novel)
             msg["ms"] = round(dt, 1)
             if self.loop:
                 asyncio.run_coroutine_threadsafe(self.on_perception(msg, frame), self.loop)
@@ -177,6 +182,9 @@ class Hub:
                           "depth_fps": round(self.depth_count / dt, 1)}
             self.infer_count = self.rx_count = self.depth_count = 0
             self.broadcast(json.dumps(self.status()))
+            if self.memory and self.memory.version != self.memory_version_sent:
+                self.memory_version_sent = self.memory.version
+                self.broadcast(json.dumps({"t": "memory", "v": self.memory.version}))
 
 
 def build_app(hub: Hub) -> FastAPI:
@@ -191,6 +199,8 @@ def build_app(hub: Hub) -> FastAPI:
         hub.stop.set()
         tick.cancel()
         hub.recorder.stop()
+        if hub.memory:
+            hub.memory.save(force=True)
 
     app = FastAPI(lifespan=lifespan)
 
@@ -254,6 +264,8 @@ def build_app(hub: Hub) -> FastAPI:
                 t = msg.get("t")
                 if t in FORWARD_TO_CAR:
                     await hub.send_car(msg)
+                elif t == "memory" and msg.get("forget") and hub.memory:
+                    hub.memory.forget()
                 elif t == "record":
                     if msg.get("on"):
                         hub.recorder.start()
@@ -266,6 +278,12 @@ def build_app(hub: Hub) -> FastAPI:
             hub.clients.discard(client)
             client.task.cancel()
 
+    @app.get("/api/memory")
+    def memory_summary():
+        return hub.memory.summary() if hub.memory else {"room": "memory off", "items": [], "counts": {}}
+
+    if hub.memory:
+        app.mount("/memory/thumbs", StaticFiles(directory=hub.memory.thumbs), name="thumbs")
     app.mount("/", StaticFiles(directory=ROOT / "dashboard", html=True), name="dashboard")
     return app
 
@@ -282,6 +300,8 @@ def main():
     ap.add_argument("--depth-size", default="196x252", help="depth input HxW (multiples of 14); bigger = slower, finer")
     ap.add_argument("--depth-threads", type=int, default=2)
     ap.add_argument("--no-depth", action="store_true", help="no depth estimation")
+    ap.add_argument("--memory-dir", default=str(ROOT / "brain" / "memory"), help="room memory location")
+    ap.add_argument("--no-memory", action="store_true", help="no room memory (nothing is novel)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -302,7 +322,10 @@ def main():
             log.info("depth %s, input %s", args.depth_model, depth_est.size)
         else:
             log.warning("depth model %s not found: no depth (run tools/export_depth.sh)", args.depth_model)
-    hub = Hub(detector, names, depth_est)
+    memory = None if args.no_memory else RoomMemory(Path(args.memory_dir), names)
+    if memory:
+        log.info("room memory %s: %d objects", args.memory_dir, len(memory.items))
+    hub = Hub(detector, names, depth_est, memory)
     uvicorn.run(build_app(hub), host=args.host, port=args.port, log_level="warning", ws_max_size=1 << 21)
 
 

@@ -7,7 +7,7 @@
 #include "car_out.h"
 #include "planner.h"
 
-static planner::Planner g_planner;
+static planner::Planner g_planner;   // seeded from the hardware RNG in setup()
 
 // 20 Hz decision loop, independent of streaming so a slow frame send can't delay a stop.
 static void plannerTask(void*) {
@@ -101,7 +101,7 @@ static void pollConsole() {
 void setup() {
   Serial.begin(115200);
   delay(300);
-  Serial.println("\n=== cam-rover 0.2 ===");
+  Serial.println("\n=== cam-rover 0.3 ===");
   settings.load();
   if (!psramFound()) Serial.println("[boot] WARNING: no PSRAM found");
   if (!cameraInit()) Serial.println("[boot] camera not available, continuing without it");
@@ -109,6 +109,7 @@ void setup() {
   httpBegin();
   linkBegin();
   carOutBegin();
+  g_planner.seed(esp_random());
   xTaskCreatePinnedToCore(plannerTask, "planner", 4096, nullptr, 3, nullptr, 0);
   printStatus();
 }

@@ -25,6 +25,8 @@ Options:
 | `--depth-size HxW` | `196x252` | depth input (multiples of 14). `252x336`: finer, ~0.65 s; `126x168`: ~0.2 s |
 | `--depth-threads` | 2 | depth CPU threads |
 | `--no-depth` | | no depth (planner falls back to the floor-colour estimate) |
+| `--memory-dir` | `brain/memory` | where the room memory is kept |
+| `--no-memory` | | no room memory (nothing is novel, the car never investigates) |
 | `--port` | 8765 | |
 
 Detection and depth run in separate threads, each on the newest frame, so a slow depth pass never delays detection.
@@ -67,12 +69,17 @@ at `http://<car-ip>:81/stream`, handy without the brain.
 Open `http://<pc>:8765/`.
 - **E-STOP** button or **Space** ⇒ mode stop.
 - **Stop / Manual / Auto** buttons set the car's mode (the car always boots in Stop).
-- **Manual**: drag the pad, use **WASD / arrows**, or a gamepad (left stick steers, right trigger throttles,
+- **Manual**: drag the pad, use the **arrow keys**, or a gamepad (left stick steers, right trigger throttles,
   B / circle stops). The dashboard sends input at 10 Hz; if it stops (tab closed, network drop) the car stops within 0.5 s.
-- **View**: Camera, Depth (red = near, blue = far, 0–6 m) or Blend. Detection labels show the object's distance; the
+- **View**: Camera, Depth (red = near, blue = far, 0–6 m) or Blend. Press **D** to toggle the depth view. Detection labels show the object's distance; the
   numbers along the bottom are the nearest distance in the left / centre / right column. Add `?view=depth` or
   `?view=blend` to the URL to start in that view.
 - **Camera**: resolution, JPEG quality, fps, flip / mirror (set flip to match how the camera is mounted).
+- **Decision** shows the explorer state in Auto (e.g. "explore: investigate chair"); a blue triangle at the top of
+  the video marks where it is heading, and the 9 bars along the bottom show the obstacle distance per direction
+  (red < 0.5 m, orange < 1 m). Novel objects are labelled ★.
+- **Room memory**: the room guess and every remembered object (thumbnail, times seen, closest distance; ★ = not
+  inspected yet). **Forget room** clears it.
 - **Car link & data**: enable the UART output; record frames + perception + decisions to `datasets/<timestamp>/`.
 
 ## 6. Tests and tools
@@ -85,6 +92,7 @@ cd brain && uv run python tools/fake_car.py --source some.jpg --seconds 15
 ## 7. Troubleshooting
 | Symptom | Check |
 |---|---|
+| Car stays on its setup AP | wrong WiFi password / network out of range; the car retries the saved network every 10 s and logs "[net] … retrying (status N)" on serial |
 | Dashboard says car offline | `status` on the serial console: WiFi up? brain IP right? firewall rule on the PC? |
 | `esptool` "Corrupt data" | lower the baud (`upload_speed` in platformio.ini), use a short USB cable |
 | Port "doesn't exist" | missing serial-port permission (group `uucp` / `dialout`), re-login |

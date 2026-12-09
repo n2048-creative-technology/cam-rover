@@ -32,6 +32,10 @@ and blind to glass, plain walls and dark floors. Add at least one time-of-flight
 - **Depth Anything V2 Metric Indoor Small** added on the brain (2026-12-09): ~3 Hz metric depth, used by the planner
   for per-column and per-object distances. A ToF sensor is still the plan for a hardware-level stop.
 
+- **Explorer** (2026-12-09): Auto mode wanders the room (9-sector steering, 0.5 m rule, gaps between people,
+  random curious turns, look-arounds), investigates novel objects from the brain's room memory and guesses the
+  room type. Next enabler: odometry (IMU or wheel feedback) for a real map and coverage tracking.
+
 ## 2. Data flow
 
 ```
@@ -70,7 +74,7 @@ Ballpark CPU figures, to be measured on this machine:
 - **Live view**: video, boxes with labels and confidence, a free-space strip along the bottom, nearest-obstacle distance.
 - **Telemetry**: camera fps, inference fps, end-to-end latency, WiFi RSSI, free heap/PSRAM, chip temperature, battery
   voltage/current, motor outputs, IMU heading. Sparklines for the last 60 s.
-- **Control**: mode switch (Manual / Assisted / Autonomous), on-screen joystick + WASD + gamepad (browser Gamepad API),
+- **Control**: mode switch (Manual / Assisted / Autonomous), on-screen joystick + arrow keys + gamepad (browser Gamepad API),
   speed limit slider, **big E-STOP** (also on the space bar).
 - **Detections log**: timeline of "person seen at 14:02:11, 1.2 m, centre" with thumbnails.
 - **Camera settings**: resolution, JPEG quality, brightness, AWB, flip/mirror, LED.

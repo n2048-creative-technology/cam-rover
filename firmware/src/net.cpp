@@ -54,6 +54,14 @@ void netLoop() {
   if (!up && wasUp) s_lostSince = millis();
   wasUp = up;
   if (!up && !s_ap && millis() - s_lostSince > 20000) startAp();   // give up waiting: offer setup
+  // keep trying the saved network (the driver does not always retry after a failed first attempt)
+  static uint32_t lastRetry = 0;
+  if (!up && settings.ssid.length() && millis() - lastRetry > 10000) {
+    lastRetry = millis();
+    Serial.printf("[net] WiFi '%s' not connected (status %d), retrying\n", settings.ssid.c_str(), (int)WiFi.status());
+    WiFi.disconnect(false, false);
+    WiFi.begin(settings.ssid.c_str(), settings.pass.c_str());
+  }
 }
 
 bool netConnected() { return WiFi.status() == WL_CONNECTED; }

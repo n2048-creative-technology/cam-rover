@@ -29,6 +29,7 @@
     else if (m.t === "brain") { brain = m; badge("b-car", m.car); badge("b-det", m.detector); badge("b-depth", m.depth); updateRec(); renderTel(); }
     else if (m.t === "tel") { tel = m; onTelemetry(); }
     else if (m.t === "perc") { perc = m; percAt = performance.now(); logDetections(m); draw(); }
+    else if (m.t === "memory") { loadMemory(); }
   }
 
   function onFrame(buf) {
@@ -75,18 +76,30 @@
         var c = d[0], x1 = d[2] / 1000 * W, y1 = d[3] / 1000 * H, x2 = d[4] / 1000 * W, y2 = d[5] / 1000 * H;
         var col = c === 0 ? COLORS[0] : COLORS[1 + (c % (COLORS.length - 1))];
         ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-        var label = (names[c] || ("#" + c)) + " " + d[1] + "%" + (d[6] ? " · " + (d[6] / 100).toFixed(1) + " m" : "");
+        var label = (d[7] ? "★ " : "") + (names[c] || ("#" + c)) + " " + d[1] + "%" + (d[6] ? " · " + (d[6] / 100).toFixed(1) + " m" : "");
         var tw = ctx.measureText(label).width + 8, th = H / 22;
         ctx.fillStyle = col; ctx.fillRect(x1, Math.max(0, y1 - th), tw, th);
         ctx.fillStyle = "#000"; ctx.fillText(label, x1 + 4, Math.max(th, y1) - th * 0.25);
       });
-      // free space: bars rising from the bottom, one per third
+      // obstacle distance per sector (depth): bars rising from the bottom, red < 0.5 m, orange < 1 m
+      if (perc.sec) {
+        var n = perc.sec.length, sw = W / n;
+        ctx.font = "bold " + Math.round(H / 32) + "px system-ui";
+        for (var s = 0; s < n; s++) {
+          var dm = perc.sec[s] / 100, bh = Math.min(dm / 3, 1) * H * 0.3;
+          ctx.fillStyle = dm < 0.5 ? "rgba(248,81,73,.55)" : dm < 1 ? "rgba(210,153,34,.45)" : "rgba(63,185,80,.3)";
+          ctx.fillRect(s * sw + 2, H - bh, sw - 4, bh);
+          ctx.fillStyle = "#fff";
+          ctx.fillText(dm.toFixed(1), s * sw + sw / 2 - H / 40, H - 6);
+        }
+      }
+      // floor-colour free space (fallback, only without depth sectors)
       var f = perc.free;
-      for (var i = 0; i < 3; i++) {
+      for (var i = 0; i < 3 && !perc.sec; i++) {
         var v = f[i] / 1000, h = v * H * 0.55;
         ctx.fillStyle = v < 0.3 ? "rgba(248,81,73,.35)" : "rgba(63,185,80,.25)";
         ctx.fillRect(i * W / 3 + 4, H - h, W / 3 - 8, h);
-        if (perc.dist) {
+        if (perc.dist && !perc.sec) {
           var m = perc.dist[i] / 100;
           ctx.fillStyle = m < 0.35 ? "#ff5c5c" : m < 0.8 ? "#d29922" : "#ffffff";
           ctx.font = "bold " + Math.round(H / 18) + "px system-ui";
@@ -94,6 +107,12 @@
         }
       }
       ctx.globalAlpha = 1;
+    }
+    // where the explorer is heading
+    if (tel && tel.mode === "auto" && tel.tx != null) {
+      var tx = tel.tx * W;
+      ctx.fillStyle = "#58a6ff";
+      ctx.beginPath(); ctx.moveTo(tx, 26); ctx.lineTo(tx - 12, 4); ctx.lineTo(tx + 12, 4); ctx.closePath(); ctx.fill();
     }
     // steering arrow from the decision
     if (tel) {
@@ -157,6 +176,8 @@
     var ml = $("mode-label"); ml.textContent = mode.toUpperCase(); ml.className = "mode " + mode;
     document.querySelectorAll(".modes button").forEach(function (b) { b.classList.toggle("active", b.dataset.mode === mode); });
     $("d-reason").textContent = tel.reason || "–";
+    var st = mode === "auto" && tel.xs ? "explore: " + tel.xs + (tel.tc >= 0 && names[tel.tc] ? " " + names[tel.tc] : "") : "";
+    $("d-state").textContent = st; $("d-state").style.display = st ? "" : "none";
     var s = tel.steer || 0, th = tel.throttle || 0;
     var sb = $("d-steer");
     if (s >= 0) { sb.style.left = "50%"; sb.style.width = (s * 50) + "%"; } else { sb.style.left = (50 + s * 50) + "%"; sb.style.width = (-s * 50) + "%"; }
@@ -204,6 +225,8 @@
   window.addEventListener("keydown", function (e) {
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
     if (e.code === "Space") { e.preventDefault(); setMode("stop"); return; }
+    if (e.code === "KeyD" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { setView(view === "depth" ? "camera" : "depth"); return; }
+    if (e.code.indexOf("Arrow") === 0) e.preventDefault();   // don't scroll the page while driving
     keys[e.code] = true;
   });
   window.addEventListener("keyup", function (e) { keys[e.code] = false; });
@@ -214,9 +237,9 @@
   function readInput() {
     var steer = 0, thr = 0;
     if (stick.active) { steer = stick.steer; thr = stick.throttle; }
-    if (keys.KeyW || keys.ArrowUp) thr = 1;
-    if (keys.KeyA || keys.ArrowLeft) steer = -1;
-    if (keys.KeyD || keys.ArrowRight) steer = 1;
+    if (keys.ArrowUp) thr = 1;
+    if (keys.ArrowLeft) steer = -1;
+    if (keys.ArrowRight) steer = 1;
     var gp = navigator.getGamepads ? navigator.getGamepads()[0] : null;
     if (gp) {
       if (Math.abs(gp.axes[0]) > 0.1) steer = gp.axes[0];
@@ -259,16 +282,38 @@
     $("rec-info").textContent = brain.recording ? "recording: " + brain.rec_frames + " frames" : "";
   }
 
-  document.querySelectorAll(".viewsel button").forEach(function (b) {
-    b.onclick = function () {
-      view = b.dataset.view;
-      document.querySelectorAll(".viewsel button").forEach(function (x) { x.classList.toggle("active", x === b); });
-      draw();
-    };
-  });
+  function setView(v) {
+    view = v;
+    document.querySelectorAll(".viewsel button").forEach(function (x) { x.classList.toggle("active", x.dataset.view === v); });
+    draw();
+  }
+  document.querySelectorAll(".viewsel button").forEach(function (b) { b.onclick = function () { setView(b.dataset.view); }; });
 
   var qv = new URLSearchParams(location.search).get("view");   // ?view=depth | blend
-  if (qv) document.querySelectorAll(".viewsel button").forEach(function (b) { if (b.dataset.view === qv) b.click(); });
+  if (qv === "camera" || qv === "depth" || qv === "blend") setView(qv);
+
+  // room memory
+  function loadMemory() {
+    fetch("/api/memory").then(function (r) { return r.json(); }).then(function (m) {
+      $("room").textContent = m.room;
+      var box = $("mem"); box.innerHTML = "";
+      (m.items || []).forEach(function (it) {
+        var f = document.createElement("figure");
+        if (!it.inspected) f.className = "new";
+        var ago = Math.round(Date.now() / 1000 - it.last);
+        f.innerHTML = '<img loading="lazy" src="/memory/thumbs/' + it.id + '.jpg?v=' + m.version + '" alt="">' +
+          "<figcaption><b>" + (it.inspected ? "" : "★ ") + it.name + "</b><br>seen " + it.count + "×" +
+          (it.min_dist ? ", ≥ " + it.min_dist.toFixed(1) + " m" : "") + "<br>" + (ago < 60 ? ago + " s ago" : Math.round(ago / 60) + " min ago") +
+          "</figcaption>";
+        box.appendChild(f);
+      });
+    }).catch(function () {});
+  }
+  $("forget").onclick = function () {
+    if (confirm("Forget every object the car remembers?")) send({ t: "memory", forget: true });
+  };
+  setInterval(loadMemory, 10000);   // refresh "seen … ago"
+  loadMemory();
 
   buildTel();
   connect();
