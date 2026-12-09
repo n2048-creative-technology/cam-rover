@@ -29,6 +29,9 @@ and blind to glass, plain walls and dark floors. Add at least one time-of-flight
   this output stays off until that controller is ready to listen.
 - Python brain, Arduino firmware on PlatformIO.
 
+- **Depth Anything V2 Metric Indoor Small** added on the brain (2026-12-09): ~3 Hz metric depth, used by the planner
+  for per-column and per-object distances. A ToF sensor is still the plan for a hardware-level stop.
+
 ## 2. Data flow
 
 ```

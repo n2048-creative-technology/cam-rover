@@ -101,7 +101,7 @@ static void pollConsole() {
 void setup() {
   Serial.begin(115200);
   delay(300);
-  Serial.println("\n=== cam-rover 0.1 ===");
+  Serial.println("\n=== cam-rover 0.2 ===");
   settings.load();
   if (!psramFound()) Serial.println("[boot] WARNING: no PSRAM found");
   if (!cameraInit()) Serial.println("[boot] camera not available, continuing without it");

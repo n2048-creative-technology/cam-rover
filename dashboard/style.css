@@ -13,6 +13,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:1em;padding:1em}
 canvas#video{width:100%;height:auto;display:block}
 #novideo{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim)}
 .decision{display:grid;grid-template-columns:2fr 1fr 1fr;gap:1em;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:.5em;padding:.6em .8em;margin:1em 0}
+.viewsel{display:flex;align-items:center;gap:.4em;margin-top:.6em}.viewsel button.active{border-color:var(--acc);color:var(--acc)}
 .k{color:var(--dim);font-size:.85em;margin-right:.4em}.gauge{display:flex;align-items:center;gap:.4em}
 .bar{flex:1;height:10px;background:#0b0d11;border-radius:5px;position:relative;overflow:hidden}
 .bar i{position:absolute;top:0;bottom:0;background:var(--acc)}.bar.thr i{left:0;background:var(--ok)}

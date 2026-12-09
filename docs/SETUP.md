@@ -11,9 +11,23 @@
 cd brain
 uv sync
 tools/export_model.sh        # once; builds a throw-away torch venv in .venv-export (~1 GB) and writes models/yolo11n-320.onnx
+tools/export_depth.sh        # once; writes models/depth-anything-v2-metric-indoor-small.onnx (~100 MB)
 uv run python -m rover_brain # serves http://0.0.0.0:8765/
 ~~~
-Options: `--model PATH`, `--conf 0.35`, `--threads N`, `--no-detector` (free-space only), `--port`.
+Options:
+| Option | Default | |
+|---|---|---|
+| `--model PATH` | `models/yolo11n-320.onnx` | detector |
+| `--conf` | 0.35 | detection confidence threshold |
+| `--threads` | 2 | detector CPU threads |
+| `--no-detector` | | no object detection |
+| `--depth-model PATH` | `models/depth-anything-v2-metric-indoor-small.onnx` | depth model |
+| `--depth-size HxW` | `196x252` | depth input (multiples of 14). `252x336`: finer, ~0.65 s; `126x168`: ~0.2 s |
+| `--depth-threads` | 2 | depth CPU threads |
+| `--no-depth` | | no depth (planner falls back to the floor-colour estimate) |
+| `--port` | 8765 | |
+
+Detection and depth run in separate threads, each on the newest frame, so a slow depth pass never delays detection.
 
 Firewall: the car connects **in** to the PC on port 8765.
 ~~~bash
@@ -55,6 +69,9 @@ Open `http://<pc>:8765/`.
 - **Stop / Manual / Auto** buttons set the car's mode (the car always boots in Stop).
 - **Manual**: drag the pad, use **WASD / arrows**, or a gamepad (left stick steers, right trigger throttles,
   B / circle stops). The dashboard sends input at 10 Hz; if it stops (tab closed, network drop) the car stops within 0.5 s.
+- **View**: Camera, Depth (red = near, blue = far, 0–6 m) or Blend. Detection labels show the object's distance; the
+  numbers along the bottom are the nearest distance in the left / centre / right column. Add `?view=depth` or
+  `?view=blend` to the URL to start in that view.
 - **Camera**: resolution, JPEG quality, fps, flip / mirror (set flip to match how the camera is mounted).
 - **Car link & data**: enable the UART output; record frames + perception + decisions to `datasets/<timestamp>/`.
 
@@ -72,7 +89,8 @@ cd brain && uv run python tools/fake_car.py --source some.jpg --seconds 15
 | `esptool` "Corrupt data" | lower the baud (`upload_speed` in platformio.ini), use a short USB cable |
 | Port "doesn't exist" | missing serial-port permission (group `uucp` / `dialout`), re-login |
 | Picture upside down | Camera panel ⇒ flip vertical, Apply |
-| Auto mode stops all the time | check the free-space bars: the floor patch right in front of the car must be floor |
+| Auto mode stops all the time | check the distances along the bottom of the view; without depth, the floor patch right in front of the car must be floor |
+| Depth distances look off | the model is trained for indoor scenes; outdoors or very close to a wall it saturates. Try a larger `--depth-size` |
 | Low fps | weak WiFi (RSSI below −70 dBm), use the IPEX antenna, lower resolution / quality |
 
 ## 8. Restoring the factory firmware

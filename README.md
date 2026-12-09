@@ -8,21 +8,26 @@ everything live and lets you drive manually.
 ![System overview](docs/img/architecture.svg)
 
 ![Dashboard](docs/img/dashboard.png)
-*Dashboard, here fed by `brain/tools/fake_car.py` with a sample photo: detections, decision, telemetry, controls.*
+*Dashboard in "Blend" view, fed by `brain/tools/fake_car.py` with a sample photo: detections with distances,
+depth tint, per-column nearest distance, telemetry, controls.*
 
 ## What it does
 - **Live video** from the car at 320×240 / 15 fps, with detection boxes drawn in the browser.
 - **Object detection** (YOLO11n, 80 COCO classes) on the PC CPU: ~30 ms per frame, every frame processed.
-- **Free-space estimate**: how much clear floor lies ahead, in left / centre / right columns.
+- **Depth** (Depth Anything V2 Metric Indoor Small) at ~3 Hz: real distances in metres, per column (nearest
+  obstacle left / centre / right) and per detected object ("person 82% · 1.4 m"), plus a colour depth view.
+- **Free-space estimate** (floor colour) as a fallback when depth is missing or stale.
 - **Steering decisions on the ESP32** at 20 Hz, in three modes:
   - **Stop** (default at boot),
   - **Manual**: dashboard joystick / keyboard / gamepad, with a person-ahead and blocked-path stop,
-  - **Auto**: steers toward free floor and away from objects, stops for people.
+  - **Auto**: steers toward the column with the most room and away from objects, stops for people
+    (< 1 m), slows near them (< 1.8 m), treats anything < 0.35 m ahead as a wall.
 - **Fail-safe**: losing the PC, stale data (> 0.5 s), or a person close ahead ⇒ throttle 0.
 - **UART output** to the drive controller (`$D,seq,steer,throttle,mode*CS`), off until you enable it.
 - **Recording** of frames + perception + decisions for training later.
 
-Measured on the real board (home WiFi, RSSI −58 dBm): capture → perception back on the car **51 ms median**.
+Measured on the real board (home WiFi, RSSI −58 dBm): capture → perception back on the car **51–53 ms median**,
+detection on every frame (15 fps, ~35 ms), depth ~3 fps (~360 ms at 252×196) on an i7-3632QM without GPU.
 
 ![Perception loop](docs/img/loop.svg)
 
@@ -40,6 +45,7 @@ Measured on the real board (home WiFi, RSSI −58 dBm): capture → perception b
 cd brain
 uv sync
 tools/export_model.sh                 # once: downloads YOLO11n and exports models/yolo11n-320.onnx
+tools/export_depth.sh                 # once: exports Depth Anything V2 Metric Indoor Small to ONNX
 uv run python -m rover_brain          # dashboard: http://localhost:8765/
 
 # Firmware (board on its CH340 "UART" USB-C port)
@@ -57,12 +63,16 @@ No car at hand? `uv run python tools/fake_car.py --source 0` streams the laptop 
 | M0 board bring-up (camera, PSRAM, flash) | ✅ |
 | M1 link car ⇄ brain, dashboard video + telemetry | ✅ |
 | M2 detection + free-space, overlays | ✅ |
+| Depth Anything V2 (metric) distances, depth view, depth-aware planner | ✅ |
 | Steering planner on the ESP + safety rules + unit tests | ✅ |
 | M3 drive controller listens to the UART decisions | ⏳ waiting on the controller side |
 | Distance sensor (VL53L5CX) as a hardware safety stop | planned |
 | Person following, behaviour cloning, custom detector | planned ([IDEAS](docs/IDEAS.md)) |
 
 ## Notes
-- Ultralytics YOLO11 weights are AGPL-3.0. The model file is not committed; `tools/export_model.sh` fetches it.
+- Ultralytics YOLO11 weights are AGPL-3.0. Depth Anything V2 Small models are Apache-2.0 (the larger variants are
+  CC-BY-NC-4.0). Model files are not committed; the export scripts download them.
+- Depth Anything's metric output is an estimate from a single image: good for "near / far / which side is open",
+  not a substitute for a range sensor. Accuracy drops with a smaller input (`--depth-size`).
 - Camera-only perception has blind spots (glass, plain walls, an obstacle already at the bumper). Treat Auto mode as
   experimental until a distance sensor is added.

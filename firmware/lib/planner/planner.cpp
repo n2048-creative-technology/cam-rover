@@ -30,17 +30,29 @@ Hazards assess(const Perception& p, const Config& c) {
     if (!inCorridor) continue;
     float cx = 0.5f * (d.x1 + d.x2);
     float prox = d.y2;   // bottom edge: lower in the image = closer
+    bool known = d.dist > 0;
     if (d.cls == kPersonClass) {
-      if (prox >= c.personStopY) h.personStop = true;
-      else if (prox >= c.personSlowY) h.slow = std::fmin(h.slow, 0.4f);
-    } else if (prox >= c.obstacleNearY && cx > 0.38f && cx < 0.62f) {
+      if (prox >= c.personStopY || (known && d.dist < c.personStopM)) h.personStop = true;
+      else if (prox >= c.personSlowY || (known && d.dist < c.personSlowM)) h.slow = std::fmin(h.slow, 0.4f);
+    } else if (cx > 0.38f && cx < 0.62f && (prox >= c.obstacleNearY || (known && d.dist < c.depthStopM))) {
       h.centreBlocked = true;
     }
-    float weight = clampf((prox - 0.3f) / 0.5f, 0.f, 1.f);
+    // closeness 0..1: from distance when known, else from the box bottom edge
+    float weight = known ? clampf((c.depthClearM - d.dist) / (c.depthClearM - c.depthStopM), 0.f, 1.f)
+                         : clampf((prox - 0.3f) / 0.5f, 0.f, 1.f);
     h.avoid += (cx < 0.5f ? 1.f : -1.f) * weight;   // object left of centre => push right
   }
   h.avoid = clampf(h.avoid, -1.f, 1.f);
   return h;
+}
+
+void clearance(const Perception& p, const Config& c, float& L, float& C, float& R) {
+  if (p.hasDepth) {
+    auto score = [&](float m) { return clampf((m - c.depthStopM) / (c.depthClearM - c.depthStopM), 0.f, 1.f); };
+    L = score(p.distL); C = score(p.distC); R = score(p.distR);
+  } else {
+    L = p.freeL; C = p.freeC; R = p.freeR;
+  }
 }
 
 Decision Planner::out(float steerTarget, float throttleTarget, const char* reason) {
@@ -72,7 +84,9 @@ Decision Planner::update(Mode mode, const Perception& p, const ManualInput& m, b
     if (percFresh && m.throttle > 0) {
       Hazards h = assess(p, cfg_);
       if (h.personStop) return stop("assist: person ahead");
-      bool blocked = h.centreBlocked || p.freeC < cfg_.freeStop * 0.5f;
+      float cl, cc, cr;
+      clearance(p, cfg_, cl, cc, cr);
+      bool blocked = h.centreBlocked || cc < cfg_.freeStop * 0.5f;
       if (blocked && std::fabs(m.steer) < 0.5f) return stop("assist: blocked");
       return out(m.steer, m.throttle * h.slow, h.slow < 1 ? "manual (slowed)" : "manual");
     }
@@ -84,7 +98,8 @@ Decision Planner::update(Mode mode, const Perception& p, const ManualInput& m, b
   Hazards h = assess(p, cfg_);
   if (h.personStop) return stop("person ahead");
 
-  float L = p.freeL, C = p.freeC, Rr = p.freeR;
+  float L, C, Rr;
+  clearance(p, cfg_, L, C, Rr);
   if (h.centreBlocked) C = std::fmin(C, 0.1f);
   float best = std::fmax(L, Rr);
   if (C < cfg_.freeStop && best < cfg_.freeStop) return stop("blocked");

@@ -44,6 +44,12 @@ static void handlePerception(JsonDocument& doc) {
     o.conf = d[1].as<float>() / 100.f;
     o.x1 = d[2].as<float>() / 1000.f; o.y1 = d[3].as<float>() / 1000.f;
     o.x2 = d[4].as<float>() / 1000.f; o.y2 = d[5].as<float>() / 1000.f;
+    o.dist = d.size() > 6 ? d[6].as<float>() / 100.f : 0.f;   // cm -> m, 0 = unknown
+  }
+  JsonArray dist = doc["dist"].as<JsonArray>();
+  if (dist.size() == 3 && (doc["dage"] | 0) < 1000) {
+    p.hasDepth = true;
+    p.distL = dist[0].as<float>() / 100.f; p.distC = dist[1].as<float>() / 100.f; p.distR = dist[2].as<float>() / 100.f;
   }
   JsonArray fr = doc["free"].as<JsonArray>();
   if (fr.size() == 3) {
@@ -99,7 +105,7 @@ static void onEvent(WStype_t type, uint8_t* payload, size_t len) {
       s_up = true;
       Serial.printf("[link] connected to brain %s:%u\n", settings.brainHost.c_str(), settings.brainPort);
       char hello[192];
-      snprintf(hello, sizeof hello, "{\"t\":\"hello\",\"fw\":\"cam-rover 0.1\",\"mac\":\"%s\",\"camera\":\"%s\",\"ip\":\"%s\"}",
+      snprintf(hello, sizeof hello, "{\"t\":\"hello\",\"fw\":\"cam-rover 0.2\",\"mac\":\"%s\",\"camera\":\"%s\",\"ip\":\"%s\"}",
                WiFi.macAddress().c_str(), cameraSensorName(), netIp().c_str());
       ws.sendTXT(hello);
       break;
@@ -160,14 +166,14 @@ static void sendTelemetry() {
   mode = s_mode; d = s_decision; p = s_perc;
   portEXIT_CRITICAL(&s_mux);
   uint32_t now = millis();
-  char buf[512];
+  char buf[600];
   snprintf(buf, sizeof buf,
            "{\"t\":\"tel\",\"up\":%lu,\"rssi\":%d,\"heap\":%u,\"psram\":%u,\"temp\":%.1f,"
-           "\"tx_fps\":%.1f,\"frame_kb\":%.1f,\"loop_ms\":%.0f,\"perc_age\":%ld,\"mode\":\"%s\","
+           "\"tx_fps\":%.1f,\"frame_kb\":%.1f,\"loop_ms\":%.0f,\"perc_age\":%ld,\"depth\":%s,\"mode\":\"%s\","
            "\"steer\":%.3f,\"throttle\":%.3f,\"reason\":\"%s\",\"carout\":%s,\"carout_n\":%lu,"
            "\"fsize\":%u,\"quality\":%u,\"fps\":%u,\"vflip\":%s,\"hmirror\":%s}",
            (unsigned long)now, WiFi.RSSI(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram(), temperatureRead(),
-           s_txFps, s_frameBytes / 1024.f, s_loopMs, p.valid ? (long)(now - p.rxMs) : -1L, modeName(mode),
+           s_txFps, s_frameBytes / 1024.f, s_loopMs, p.valid ? (long)(now - p.rxMs) : -1L, p.hasDepth ? "true" : "false", modeName(mode),
            d.steer, d.throttle, d.reason, settings.carOut ? "true" : "false", (unsigned long)carOutCount(),
            settings.framesize, settings.quality, settings.fps, settings.vflip ? "true" : "false",
            settings.hmirror ? "true" : "false");

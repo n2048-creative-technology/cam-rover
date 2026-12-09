@@ -38,6 +38,8 @@ x = 0.30–0.70 the car drives through. Tunables live in `planner::Config`:
 | personStopY / personSlowY | 0.60 / 0.42 | person bottom edge ⇒ stop / slow |
 | obstacleNearY | 0.72 | other object this close and central ⇒ centre blocked |
 | freeStop | 0.30 | free-space column below this = blocked |
+| depthStopM / depthClearM | 0.35 / 1.50 m | column distance ⇒ blocked / fully clear (with depth) |
+| personStopM / personSlowM | 1.0 / 1.8 m | person in the corridor ⇒ stop / slow (with depth) |
 | steerGain / avoidGain | 1.4 / 0.6 | steering toward free space / away from objects |
 | steerRate / throttleRiseRate | 0.15 / 0.05 | per-tick smoothing |
 
@@ -46,13 +48,30 @@ x = 0.30–0.70 the car drives through. Tunables live in `planner::Config`:
 |---|---|
 | `server.py` | FastAPI app: `/ws/car`, `/ws/ui`, static dashboard; perception worker thread on the newest frame only |
 | `detector.py` | YOLO (v8/11 ONNX) on ONNX Runtime CPU: letterbox, decode, batched NMS |
-| `freespace.py` | floor-colour + edge based free-space per column |
+| `depth.py` | Depth Anything V2 Metric Indoor Small (ONNX): depth map, per-column and per-box distance, colour view |
+| `freespace.py` | floor-colour + edge based free-space per column (fallback when there is no depth) |
 | `recorder.py` | `datasets/<session>/frames/*.jpg` + `index.jsonl` |
 | `protocol.py` | binary frame header, perception message |
 
 Browsers get frames through a small drop-oldest queue per client, so a slow tab can't back-pressure the car.
 
-## Free-space estimate
+## Depth (Depth Anything V2, metric indoor)
+- Model: [depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf](https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf)
+  (24.8 M parameters), exported to ONNX by `brain/tools/export_depth.sh`. Output: distance in metres per pixel.
+- Runs in its own thread on the newest frame: ~360 ms at the default 252×196 input on an i7-3632QM, ~3 per second
+  while detection keeps running at 15 fps.
+- Each perception message carries the newest depth result if it is less than 1 s old:
+  - **per column**: 10th-percentile distance in the left / centre / right third of a horizontal band (rows 30–72 %).
+    The bottom rows are skipped because the floor just ahead is always close.
+  - **per object**: 25th-percentile distance inside the central part of each detection box.
+- On the car, when depth is fresh, column clearance = (distance − 0.35 m) / (1.5 m − 0.35 m), clamped to 0..1, and it
+  **replaces** the floor-colour estimate (which is easily fooled by patterned floors). Person distance < 1 m stops,
+  < 1.8 m slows, in addition to the box-position rule.
+- The dashboard gets a colourised depth JPEG (binary frame with magic `RD`) for the Depth / Blend views.
+
+## Free-space estimate (fallback)
+Used by the car when no fresh depth is available.
+
 1. Downscale to 160×120, Lab colour, take the bottom-centre patch as the floor reference.
 2. Pixels close to that colour and without strong edges are "floor"; detected objects are never floor.
 3. For each image column, measure how far floor runs up from the bottom without a break (lower 55 % of the image).

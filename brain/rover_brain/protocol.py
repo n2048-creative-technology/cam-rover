@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 FRAME_HEADER = struct.Struct("<2sBBIIHH")   # magic "RF", version, flags, frame id, car ms, width, height
 FRAME_MAGIC = b"RF"
+DEPTH_MAGIC = b"RD"   # same header, payload = colourised depth JPEG (dashboard only)
 
 
 @dataclass
@@ -25,16 +26,22 @@ def parse_frame(data: bytes) -> Frame | None:
     return Frame(fid, ms, w, h, data[FRAME_HEADER.size:], data)
 
 
-def pack_frame(frame_id: int, car_ms: int, width: int, height: int, jpeg: bytes) -> bytes:
-    return FRAME_HEADER.pack(FRAME_MAGIC, 1, 0, frame_id, car_ms & 0xFFFFFFFF, width, height) + jpeg
+def pack_frame(frame_id: int, car_ms: int, width: int, height: int, jpeg: bytes, magic: bytes = FRAME_MAGIC) -> bytes:
+    return FRAME_HEADER.pack(magic, 1, 0, frame_id, car_ms & 0xFFFFFFFF, width, height) + jpeg
 
 
-def perception_message(frame: Frame, dets, free) -> dict:
-    """dets: list of (cls, conf, x1, y1, x2, y2) with coords normalised 0..1; free: (l, c, r) 0..1."""
-    return {
-        "t": "perc",
-        "f": frame.frame_id,
-        "ts": frame.car_ms,
-        "d": [[int(c), int(round(p * 100)), *(int(round(v * 1000)) for v in box)] for c, p, *box in dets[:24]],
-        "free": [int(round(v * 1000)) for v in free],
-    }
+def perception_message(frame: Frame, dets, free, dists=None, dist=None, depth_age_ms=None) -> dict:
+    """dets: (cls, conf, x1, y1, x2, y2) normalised 0..1; free: (l, c, r) 0..1.
+    dists: per-detection distance in metres (0 = unknown); dist: (l, c, r) nearest obstacle in metres."""
+    rows = []
+    for i, (c, p, *box) in enumerate(dets[:24]):
+        row = [int(c), int(round(p * 100)), *(int(round(v * 1000)) for v in box)]
+        if dists is not None:
+            row.append(int(round(dists[i] * 100)))   # cm
+        rows.append(row)
+    msg = {"t": "perc", "f": frame.frame_id, "ts": frame.car_ms, "d": rows,
+           "free": [int(round(v * 1000)) for v in free]}
+    if dist is not None:
+        msg["dist"] = [int(round(v * 100)) for v in dist]   # cm
+        msg["dage"] = int(depth_age_ms or 0)
+    return msg

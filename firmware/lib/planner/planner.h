@@ -13,7 +13,7 @@ enum class Mode : uint8_t { Stop = 0, Manual = 1, Auto = 2 };
 const char* modeName(Mode m);
 bool parseMode(const char* s, Mode& out);
 
-struct Detection { int cls; float conf; float x1, y1, x2, y2; };
+struct Detection { int cls; float conf; float x1, y1, x2, y2; float dist = 0; };   // dist: metres, 0 = unknown
 
 struct Perception {
   bool valid = false;
@@ -21,6 +21,8 @@ struct Perception {
   int count = 0;
   Detection det[kMaxDetections];
   float freeL = 0, freeC = 0, freeR = 0;   // free floor ahead per column, 0 (blocked) .. 1 (clear)
+  bool hasDepth = false;                    // distances below come from the depth model (fresh)
+  float distL = 0, distC = 0, distR = 0;    // nearest obstacle per column, metres
 };
 
 struct ManualInput { bool valid = false; uint32_t rxMs = 0; float steer = 0, throttle = 0; };
@@ -33,6 +35,11 @@ struct Config {
   float personSlowY = 0.42f;       // ... below this => slow down
   float obstacleNearY = 0.72f;     // other object this close in the corridor => treat centre as blocked
   float freeStop = 0.30f;          // column free-space below this = blocked
+  // depth (metres), used instead of the floor-colour estimate when the depth model is running
+  float depthStopM = 0.35f;        // obstacle in a column closer than this = blocked
+  float depthClearM = 1.50f;       // ... this far or more = fully clear
+  float personStopM = 1.00f;       // person in the corridor closer than this => stop
+  float personSlowM = 1.80f;       // ... closer than this => slow
   float steerGain = 1.4f;
   float avoidGain = 0.6f;
   float steerRate = 0.15f;         // max steer change per tick (smoothing)
@@ -52,6 +59,8 @@ struct Hazards {
 };
 
 Hazards assess(const Perception& p, const Config& c);
+// Clearance per column 0..1: from depth when available, otherwise from the free-space estimate.
+void clearance(const Perception& p, const Config& c, float& L, float& C, float& R);
 
 class Planner {
  public:

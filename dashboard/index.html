@@ -8,6 +8,7 @@
   <span class="badge" id="b-brain">brain</span>
   <span class="badge" id="b-car">car</span>
   <span class="badge" id="b-det">detector</span>
+  <span class="badge" id="b-depth">depth</span>
   <span class="spacer"></span>
   <span id="mode-label" class="mode stop">STOP</span>
 </header>
@@ -15,6 +16,9 @@
   <section class="view">
     <div class="video-wrap"><canvas id="video" width="640" height="480"></canvas>
       <div id="novideo">waiting for the car…</div></div>
+    <div class="viewsel"><span class="k">view</span>
+      <button data-view="camera" class="active">Camera</button><button data-view="depth">Depth</button><button data-view="blend">Blend</button>
+      <span class="hint">depth: red = near, blue = far (0–6 m)</span></div>
     <div class="decision">
       <div><span class="k">decision</span> <b id="d-reason">–</b></div>
       <div class="gauge"><span class="k">steer</span><div class="bar steer"><i id="d-steer"></i></div><span id="d-steer-v">0</span></div>

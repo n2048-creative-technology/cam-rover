@@ -3,7 +3,7 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var canvas = $("video"), ctx = canvas.getContext("2d");
-  var ws = null, names = [], bitmap = null, frameMeta = null;
+  var ws = null, names = [], bitmap = null, frameMeta = null, depthBitmap = null, view = "camera";
   var perc = null, percAt = 0, tel = null, brain = null;
   var mode = "stop";
   var stick = { steer: 0, throttle: 0, active: false };
@@ -26,14 +26,24 @@
 
   function onJson(m) {
     if (m.t === "hello") { names = m.names || []; }
-    else if (m.t === "brain") { brain = m; badge("b-car", m.car); badge("b-det", m.detector); updateRec(); renderTel(); }
+    else if (m.t === "brain") { brain = m; badge("b-car", m.car); badge("b-det", m.detector); badge("b-depth", m.depth); updateRec(); renderTel(); }
     else if (m.t === "tel") { tel = m; onTelemetry(); }
     else if (m.t === "perc") { perc = m; percAt = performance.now(); logDetections(m); draw(); }
   }
 
   function onFrame(buf) {
     var dv = new DataView(buf);
-    if (dv.getUint8(0) !== 82 || dv.getUint8(1) !== 70) return;   // "RF"
+    if (dv.getUint8(0) !== 82) return;
+    var kind = dv.getUint8(1);   // "RF" camera frame, "RD" colourised depth
+    if (kind === 68) {
+      createImageBitmap(new Blob([new Uint8Array(buf, 16)], { type: "image/jpeg" })).then(function (bmp) {
+        if (depthBitmap) depthBitmap.close();
+        depthBitmap = bmp;
+        if (view !== "camera") draw();
+      }).catch(function () {});
+      return;
+    }
+    if (kind !== 70) return;
     var meta = { id: dv.getUint32(4, true), ms: dv.getUint32(8, true), w: dv.getUint16(12, true), h: dv.getUint16(14, true) };
     var blob = new Blob([new Uint8Array(buf, 16)], { type: "image/jpeg" });
     createImageBitmap(blob).then(function (bmp) {
@@ -50,7 +60,9 @@
     if (!bitmap) return;
     if (canvas.width !== bitmap.width * 2) { canvas.width = bitmap.width * 2; canvas.height = bitmap.height * 2; }
     var W = canvas.width, H = canvas.height;
-    ctx.drawImage(bitmap, 0, 0, W, H);
+    if (view === "depth" && depthBitmap) ctx.drawImage(depthBitmap, 0, 0, W, H);
+    else ctx.drawImage(bitmap, 0, 0, W, H);
+    if (view === "blend" && depthBitmap) { ctx.globalAlpha = 0.5; ctx.drawImage(depthBitmap, 0, 0, W, H); ctx.globalAlpha = 1; }
     // corridor
     ctx.setLineDash([6, 6]); ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(W * 0.3, H * 0.45); ctx.lineTo(W * 0.3, H); ctx.moveTo(W * 0.7, H * 0.45); ctx.lineTo(W * 0.7, H); ctx.stroke();
@@ -63,7 +75,7 @@
         var c = d[0], x1 = d[2] / 1000 * W, y1 = d[3] / 1000 * H, x2 = d[4] / 1000 * W, y2 = d[5] / 1000 * H;
         var col = c === 0 ? COLORS[0] : COLORS[1 + (c % (COLORS.length - 1))];
         ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-        var label = (names[c] || ("#" + c)) + " " + d[1] + "%";
+        var label = (names[c] || ("#" + c)) + " " + d[1] + "%" + (d[6] ? " · " + (d[6] / 100).toFixed(1) + " m" : "");
         var tw = ctx.measureText(label).width + 8, th = H / 22;
         ctx.fillStyle = col; ctx.fillRect(x1, Math.max(0, y1 - th), tw, th);
         ctx.fillStyle = "#000"; ctx.fillText(label, x1 + 4, Math.max(th, y1) - th * 0.25);
@@ -74,6 +86,12 @@
         var v = f[i] / 1000, h = v * H * 0.55;
         ctx.fillStyle = v < 0.3 ? "rgba(248,81,73,.35)" : "rgba(63,185,80,.25)";
         ctx.fillRect(i * W / 3 + 4, H - h, W / 3 - 8, h);
+        if (perc.dist) {
+          var m = perc.dist[i] / 100;
+          ctx.fillStyle = m < 0.35 ? "#ff5c5c" : m < 0.8 ? "#d29922" : "#ffffff";
+          ctx.font = "bold " + Math.round(H / 18) + "px system-ui";
+          ctx.fillText(m.toFixed(2) + " m", i * W / 3 + W / 6 - H / 12, H - 12);
+        }
       }
       ctx.globalAlpha = 1;
     }
@@ -104,6 +122,9 @@
     ["camera → brain fps", function () { return brain && brain.rx_fps; }, "rx_fps"],
     ["detection fps", function () { return brain && brain.infer_fps; }, "infer_fps"],
     ["detection ms", function () { return brain && brain.infer_ms; }, "infer_ms"],
+    ["depth fps", function () { return brain && brain.depth ? brain.depth_fps : null; }, "depth_fps"],
+    ["depth ms", function () { return brain && brain.depth ? brain.depth_ms : null; }],
+    ["nearest ahead m", function () { return perc && perc.dist ? perc.dist[1] / 100 : null; }, "dist_c"],
     ["loop latency ms", function () { return tel && tel.loop_ms; }, "loop_ms"],
     ["perception age ms", function () { return tel && tel.perc_age; }],
     ["WiFi RSSI dBm", function () { return tel && tel.rssi; }, "rssi"],
@@ -154,7 +175,7 @@
       if (lastSeen[name] && now - lastSeen[name] < 3000) { lastSeen[name] = now; return; }
       lastSeen[name] = now;
       var cx = (d[2] + d[4]) / 2000, where = cx < 0.33 ? "left" : cx > 0.66 ? "right" : "ahead";
-      var near = d[5] > 600 ? "near" : d[5] > 420 ? "mid" : "far";
+      var near = d[6] ? (d[6] / 100).toFixed(1) + " m" : d[5] > 600 ? "near" : d[5] > 420 ? "mid" : "far";
       var li = document.createElement("li");
       li.innerHTML = '<span class="t">' + new Date().toLocaleTimeString() + "</span>" + name + " — " + where + ", " + near + " (" + d[1] + "%)";
       log.insertBefore(li, log.firstChild);
@@ -237,6 +258,17 @@
     $("record").checked = !!brain.recording;
     $("rec-info").textContent = brain.recording ? "recording: " + brain.rec_frames + " frames" : "";
   }
+
+  document.querySelectorAll(".viewsel button").forEach(function (b) {
+    b.onclick = function () {
+      view = b.dataset.view;
+      document.querySelectorAll(".viewsel button").forEach(function (x) { x.classList.toggle("active", x === b); });
+      draw();
+    };
+  });
+
+  var qv = new URLSearchParams(location.search).get("view");   // ?view=depth | blend
+  if (qv) document.querySelectorAll(".viewsel button").forEach(function (b) { if (b.dataset.view === qv) b.click(); });
 
   buildTel();
   connect();
