@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>cam-rover</title><link rel="stylesheet" href="style.css">
+</head><body>
+<header>
+  <h1>cam-rover</h1>
+  <span class="badge" id="b-brain">brain</span>
+  <span class="badge" id="b-car">car</span>
+  <span class="badge" id="b-det">detector</span>
+  <span class="spacer"></span>
+  <span id="mode-label" class="mode stop">STOP</span>
+</header>
+<main>
+  <section class="view">
+    <div class="video-wrap"><canvas id="video" width="640" height="480"></canvas>
+      <div id="novideo">waiting for the car…</div></div>
+    <div class="decision">
+      <div><span class="k">decision</span> <b id="d-reason">–</b></div>
+      <div class="gauge"><span class="k">steer</span><div class="bar steer"><i id="d-steer"></i></div><span id="d-steer-v">0</span></div>
+      <div class="gauge"><span class="k">throttle</span><div class="bar thr"><i id="d-thr"></i></div><span id="d-thr-v">0</span></div>
+    </div>
+    <div class="panel"><h2>Seen</h2><ol id="log"></ol></div>
+  </section>
+  <aside>
+    <div class="panel controls">
+      <button id="estop" class="estop" title="Space bar">E-STOP</button>
+      <div class="modes">
+        <button data-mode="stop">Stop</button>
+        <button data-mode="manual">Manual</button>
+        <button data-mode="auto">Auto</button>
+      </div>
+      <p class="hint">Manual: drag the pad, WASD / arrow keys, or a gamepad. The car stops if input stops for 0.5 s.</p>
+      <div id="pad" class="pad"><div id="knob"></div></div>
+      <label>max speed <input id="maxspeed" type="range" min="0.1" max="1" step="0.05" value="0.5"> <span id="maxspeed-v">0.50</span></label>
+    </div>
+    <div class="panel"><h2>Telemetry</h2>
+      <table id="tel"></table>
+    </div>
+    <div class="panel"><h2>Camera</h2>
+      <label>size <select id="c-size">
+        <option value="1">QQVGA 160×120</option><option value="5" selected>QVGA 320×240</option>
+        <option value="6">CIF 400×296</option><option value="7">HVGA 480×320</option>
+        <option value="8">VGA 640×480</option><option value="9">SVGA 800×600</option></select></label>
+      <label>JPEG quality <input id="c-q" type="range" min="4" max="40" value="12"> <span id="c-q-v">12</span></label>
+      <label>max fps <input id="c-fps" type="range" min="1" max="30" value="15"> <span id="c-fps-v">15</span></label>
+      <label><input id="c-vflip" type="checkbox"> flip vertical</label>
+      <label><input id="c-hmirror" type="checkbox"> mirror</label>
+      <button id="c-apply">Apply</button>
+    </div>
+    <div class="panel"><h2>Car link &amp; data</h2>
+      <label><input id="carout" type="checkbox"> send decisions to the drive controller (UART)</label>
+      <label><input id="record" type="checkbox"> record frames + decisions</label>
+      <div id="rec-info" class="hint"></div>
+    </div>
+  </aside>
+</main>
+<script src="app.js"></script>
+</body></html>

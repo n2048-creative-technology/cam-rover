@@ -1,0 +1,8 @@
+datasets/
+.venv/
+.venv-export/
+__pycache__/
+.pio/
+backup/
+brain/models/
+*.pt
